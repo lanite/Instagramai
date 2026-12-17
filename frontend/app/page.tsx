@@ -1,316 +1,12 @@
 "use client";
 
-import { useState, useRef } from "react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
-const COUNTRIES: Record<string, string[]> = {
-  "Nigeria": ["Lagos", "Abuja", "Rivers", "Kano", "Oyo", "Enugu", "Delta", "Anambra", "Kaduna", "Imo", "Osun", "Ogun", "Kwara", "Edo", "Cross River", "Akwa Ibom", "Bauchi", "Borno", "Plateau", "Sokoto"],
-  "Ghana": ["Greater Accra", "Ashanti", "Western", "Eastern", "Central", "Northern", "Upper East", "Upper West", "Volta", "Brong-Ahafo"],
-  "Kenya": ["Nairobi", "Mombasa", "Kisumu", "Nakuru", "Eldoret", "Thika", "Malindi", "Kitale", "Garissa", "Kakamega"],
-  "South Africa": ["Gauteng", "Western Cape", "KwaZulu-Natal", "Eastern Cape", "Limpopo", "Mpumalanga", "North West", "Free State", "Northern Cape"],
-  "United States": ["New York", "California", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia", "North Carolina", "Michigan"],
-  "United Kingdom": ["England", "Scotland", "Wales", "Northern Ireland", "London", "Manchester", "Birmingham", "Leeds", "Glasgow", "Liverpool"],
-  "Canada": ["Ontario", "Quebec", "British Columbia", "Alberta", "Manitoba", "Saskatchewan", "Nova Scotia", "New Brunswick", "Newfoundland", "Prince Edward Island"],
-  "Australia": ["New South Wales", "Victoria", "Queensland", "Western Australia", "South Australia", "Tasmania", "ACT", "Northern Territory"],
-  "India": ["Maharashtra", "Delhi", "Karnataka", "Tamil Nadu", "Uttar Pradesh", "West Bengal", "Rajasthan", "Gujarat", "Andhra Pradesh", "Telangana"],
-  "UAE": ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain"],
-};
-
-const NICHE_SUGGESTIONS = [
-  "fashion boutique", "restaurant", "hair salon", "makeup artist",
-  "hotel", "clothing brand", "real estate", "electronics",
-  "gym", "event planner", "law firm", "dental clinic",
-];
-
-type HuntMode = "instagram" | "business";
-
-interface Lead {
-  username: string;
-  business_name: string;
-  bio: string;
-  whatsapp_found: boolean;
-  whatsapp_number: string;
-  email: string;
-  followers: string;
-  pitch: string;
-  score?: number;
-}
-
-interface Business {
-  name: string;
-  phone: string;
-  address: string;
-  rating: string;
-  reviews: string;
-  category: string;
-  website: string;
-  website_status: string;
-  pitch: string;
-  score: number;
-}
-
-const STATUS_CONFIG: Record<string, { label: string; color: string; emoji: string }> = {
-  NO_WEBSITE: { label: "No Website", color: "text-red-400 bg-red-500/10 border-red-500/25", emoji: "🔥" },
-  BROKEN: { label: "Broken Site", color: "text-orange-400 bg-orange-500/10 border-orange-500/25", emoji: "⚠️" },
-  OUTDATED: { label: "Outdated", color: "text-yellow-400 bg-yellow-500/10 border-yellow-500/25", emoji: "🕰️" },
-  HEALTHY: { label: "Has Website", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", emoji: "✓" },
-};
-
-function exportLeadsCSV(leads: Lead[], niche: string, location: string) {
-  const headers = ["Username", "Instagram URL", "Business Name", "Bio", "WhatsApp", "WhatsApp Number", "Email", "Followers", "Score", "Pitch"];
-  const rows = leads.map((l) => [
-    `@${l.username}`, `https://instagram.com/${l.username}`, l.business_name,
-    `"${l.bio.replace(/"/g, "'")}"`, l.whatsapp_found ? "Yes" : "No",
-    l.whatsapp_number || "", l.email || "", l.followers || "", l.score || 0,
-    `"${l.pitch.replace(/"/g, "'")}"`,
-  ]);
-  downloadCSV([headers, ...rows], `instalead-ig-${niche}-${location}`);
-}
-
-function exportBusinessCSV(businesses: Business[], niche: string, location: string) {
-  const headers = ["Name", "Phone", "Address", "Rating", "Reviews", "Category", "Website", "Website Status", "Score", "Pitch"];
-  const rows = businesses.map((b) => [
-    `"${b.name.replace(/"/g, "'")}"`, b.phone || "", `"${b.address.replace(/"/g, "'")}"`,
-    b.rating || "", b.reviews || "", b.category || "", b.website || "",
-    b.website_status, b.score, `"${b.pitch.replace(/"/g, "'")}"`,
-  ]);
-  downloadCSV([headers, ...rows], `instalead-gmb-${niche}-${location}`);
-}
-
-function downloadCSV(data: (string | number)[][], filename: string) {
-  const csv = data.map((r) => r.join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${filename}-${Date.now()}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function ScoreBadge({ score }: { score: number }) {
-  const color =
-    score >= 70 ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
-    : score >= 40 ? "text-[#D4AF37] bg-[#D4AF37]/10 border-[#D4AF37]/20"
-    : "text-white/40 bg-white/5 border-white/10";
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono border ${color}`}>
-      {score}pts
-    </span>
-  );
-}
-
-function CopyButton({ pitch }: { pitch: string }) {
-  const [state, setState] = useState<"idle" | "copied">("idle");
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(pitch);
-    } catch {
-      const t = document.createElement("textarea");
-      t.value = pitch;
-      t.style.position = "fixed";
-      t.style.opacity = "0";
-      document.body.appendChild(t);
-      t.select();
-      document.execCommand("copy");
-      document.body.removeChild(t);
-    }
-    setState("copied");
-    setTimeout(() => setState("idle"), 2000);
-  };
-  return (
-    <button onClick={handleCopy}
-      className={`relative px-3 py-1.5 text-xs font-mono font-medium rounded border transition-all duration-200 whitespace-nowrap overflow-hidden ${
-        state === "copied" ? "border-[#D4AF37] text-[#D4AF37] bg-[#D4AF37]/10" : "border-white/15 text-white/60 hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
-      }`}>
-      <span className={`flex items-center gap-1.5 transition-all duration-200 ${state === "copied" ? "opacity-0 translate-y-2" : "opacity-100"}`}>
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
-        Copy Pitch
-      </span>
-      <span className={`absolute inset-0 flex items-center justify-center gap-1.5 transition-all duration-200 ${state === "copied" ? "opacity-100" : "opacity-0 -translate-y-2"}`}>
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-        Copied!
-      </span>
-    </button>
-  );
-}
-
-function LeadCard({ lead }: { lead: Lead }) {
-  const [pitchOpen, setPitchOpen] = useState(false);
-  const instagramUrl = `https://instagram.com/${lead.username}`;
-  const whatsappUrl = lead.whatsapp_number ? `https://wa.me/${lead.whatsapp_number.replace(/[^0-9]/g, "")}` : null;
-
-  return (
-    <div className="bg-[#121214] border border-white/[0.06] rounded-xl overflow-hidden hover:border-white/10 transition-all duration-200">
-      <div className="p-4 flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap mb-1">
-            <a href={instagramUrl} target="_blank" rel="noopener noreferrer"
-              className="text-sm font-mono text-white/80 hover:text-[#D4AF37] transition-colors truncate">
-              @{lead.username}
-            </a>
-            {lead.whatsapp_found ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex-shrink-0">WhatsApp</span>
-            ) : (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono text-white/25 border border-white/10 flex-shrink-0">DM only</span>
-            )}
-            {lead.score !== undefined && <ScoreBadge score={lead.score} />}
-          </div>
-          <p className="text-white/70 truncate" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "15px" }}>{lead.business_name}</p>
-        </div>
-        {lead.followers && (
-          <div className="flex-shrink-0 text-right">
-            <p className="text-[10px] font-mono text-white/25">followers</p>
-            <p className="text-sm font-mono text-[#D4AF37]">{lead.followers}</p>
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-3">
-        <p className="text-xs text-white/40 leading-relaxed">{lead.bio || "No bio available"}</p>
-      </div>
-      {(lead.whatsapp_number || lead.email) && (
-        <div className="px-4 pb-3 flex flex-wrap gap-2">
-          {lead.whatsapp_number && (
-            <span className="text-[10px] font-mono text-emerald-400/70 bg-emerald-500/5 border border-emerald-500/15 rounded px-2 py-1">📱 {lead.whatsapp_number}</span>
-          )}
-          {lead.email && (
-            <span className="text-[10px] font-mono text-blue-400/70 bg-blue-500/5 border border-blue-500/15 rounded px-2 py-1">✉️ {lead.email}</span>
-          )}
-        </div>
-      )}
-      <div className="px-4 pb-4 flex items-center gap-2 flex-wrap">
-        <CopyButton pitch={lead.pitch} />
-        {whatsappUrl && (
-          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"
-            className="px-3 py-1.5 text-xs font-mono font-medium rounded border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 transition-all duration-200">
-            WhatsApp
-          </a>
-        )}
-        <button onClick={() => setPitchOpen(!pitchOpen)}
-          className="px-3 py-1.5 text-xs font-mono text-white/40 hover:text-white/70 border border-white/10 hover:border-white/20 rounded transition-all duration-200 flex items-center gap-1.5">
-          {pitchOpen ? "Hide Pitch" : "View Pitch"}
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-            className={`transition-transform duration-200 ${pitchOpen ? "rotate-180" : ""}`}>
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
-      </div>
-      {pitchOpen && (
-        <div className="px-4 py-4 bg-[#D4AF37]/[0.03] border-t border-[#D4AF37]/10">
-          <p className="text-[10px] font-mono text-[#D4AF37]/60 uppercase tracking-widest mb-2">Generated DM Pitch</p>
-          <p className="text-white/65 leading-relaxed" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "15px" }}>{lead.pitch}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function BusinessCard({ biz }: { biz: Business }) {
-  const [pitchOpen, setPitchOpen] = useState(false);
-  const statusCfg = STATUS_CONFIG[biz.website_status] || STATUS_CONFIG.HEALTHY;
-  const phoneUrl = biz.phone ? `tel:${biz.phone.replace(/[^0-9+]/g, "")}` : null;
-
-  return (
-    <div className="bg-[#121214] border border-white/[0.06] rounded-xl overflow-hidden hover:border-white/10 transition-all duration-200">
-      <div className="p-4 flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap mb-1">
-            <p className="text-sm font-mono text-white/80 truncate">{biz.name}</p>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border flex-shrink-0 ${statusCfg.color}`}>
-              {statusCfg.emoji} {statusCfg.label}
-            </span>
-            <ScoreBadge score={biz.score} />
-          </div>
-          <p className="text-white/50 text-xs font-mono truncate">{biz.category}</p>
-        </div>
-        {biz.rating && (
-          <div className="flex-shrink-0 text-right">
-            <p className="text-sm font-mono text-[#D4AF37]">★ {biz.rating}</p>
-            {biz.reviews && <p className="text-[10px] font-mono text-white/25">{biz.reviews} reviews</p>}
-          </div>
-        )}
-      </div>
-
-      <div className="px-4 pb-3 space-y-1.5">
-        {biz.address && (
-          <p className="text-xs text-white/40 leading-relaxed flex items-start gap-1.5">
-            <span className="flex-shrink-0">📍</span>
-            <span>{biz.address}</span>
-          </p>
-        )}
-        {biz.website && (
-          <p className="text-xs leading-relaxed flex items-start gap-1.5">
-            <span className="flex-shrink-0">🔗</span>
-            <a href={biz.website.startsWith("http") ? biz.website : `https://${biz.website}`}
-              target="_blank" rel="noopener noreferrer"
-              className="text-blue-400/70 hover:text-blue-400 truncate transition-colors">
-              {biz.website}
-            </a>
-          </p>
-        )}
-      </div>
-
-      {biz.phone && (
-        <div className="px-4 pb-3">
-          <span className="text-[10px] font-mono text-emerald-400/70 bg-emerald-500/5 border border-emerald-500/15 rounded px-2 py-1">
-            📞 {biz.phone}
-          </span>
-        </div>
-      )}
-
-      <div className="px-4 pb-4 flex items-center gap-2 flex-wrap">
-        <CopyButton pitch={biz.pitch} />
-        {phoneUrl && (
-          <a href={phoneUrl}
-            className="px-3 py-1.5 text-xs font-mono font-medium rounded border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 transition-all duration-200">
-            📞 Call
-          </a>
-        )}
-        <button onClick={() => setPitchOpen(!pitchOpen)}
-          className="px-3 py-1.5 text-xs font-mono text-white/40 hover:text-white/70 border border-white/10 hover:border-white/20 rounded transition-all duration-200 flex items-center gap-1.5">
-          {pitchOpen ? "Hide Pitch" : "View Pitch"}
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-            className={`transition-transform duration-200 ${pitchOpen ? "rotate-180" : ""}`}>
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
-      </div>
-
-      {pitchOpen && (
-        <div className="px-4 py-4 bg-[#D4AF37]/[0.03] border-t border-[#D4AF37]/10">
-          <p className="text-[10px] font-mono text-[#D4AF37]/60 uppercase tracking-widest mb-2">Generated Outreach Pitch</p>
-          <p className="text-white/65 leading-relaxed" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "15px" }}>{biz.pitch}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SkeletonCard() {
-  return (
-    <div className="bg-[#121214] border border-white/[0.06] rounded-xl p-4 space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="h-3 w-28 bg-white/[0.06] rounded animate-pulse" />
-        <div className="h-4 w-16 bg-white/[0.04] rounded-full animate-pulse" />
-      </div>
-      <div className="h-3 w-40 bg-white/[0.05] rounded animate-pulse" />
-      <div className="space-y-1.5">
-        <div className="h-2.5 w-full bg-white/[0.04] rounded animate-pulse" />
-        <div className="h-2.5 w-4/5 bg-white/[0.03] rounded animate-pulse" />
-      </div>
-      <div className="flex gap-2">
-        <div className="h-7 w-24 bg-white/[0.05] rounded animate-pulse" />
-        <div className="h-7 w-20 bg-white/[0.04] rounded animate-pulse" />
-      </div>
-    </div>
-  );
-}
+import { useState, useRef, useEffect } from "react";
+import { API_URL, COUNTRIES, NICHE_SUGGESTIONS } from "../lib/constants";
+import type { HuntMode, IgFilter, BizFilter, Lead, Business } from "../lib/types";
+import { exportLeadsCSV, exportBusinessCSV } from "../lib/utils";
+import { LeadCard } from "../components/LeadCard";
+import { BusinessCard } from "../components/BusinessCard";
+import { SkeletonCard } from "../components/SharedUI";
 
 export default function Home() {
   const [mode, setMode] = useState<HuntMode>("instagram");
@@ -318,21 +14,47 @@ export default function Home() {
   const [country, setCountry] = useState("Nigeria");
   const [stateRegion, setStateRegion] = useState("");
   const [city, setCity] = useState("");
+  const [senderName, setSenderName] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [igFilter, setIgFilter] = useState<IgFilter>("all");
+  const [bizFilter, setBizFilter] = useState<BizFilter>("all");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [loading, setLoading] = useState(false);
+  const [pitchLoadingIds, setPitchLoadingIds] = useState<Record<string, boolean>>({});
+  const [batchPitching, setBatchPitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const savedName = localStorage.getItem("instalead_sender_name");
+    const savedPortfolio = localStorage.getItem("instalead_portfolio_url");
+    if (savedName) setSenderName(savedName);
+    if (savedPortfolio) setPortfolioUrl(savedPortfolio);
+  }, []);
+
+  const handleSenderNameChange = (val: string) => {
+    setSenderName(val);
+    localStorage.setItem("instalead_sender_name", val);
+  };
+
+  const handlePortfolioChange = (val: string) => {
+    setPortfolioUrl(val);
+    localStorage.setItem("instalead_portfolio_url", val);
+  };
+
+  const activeLocation = city.trim() || stateRegion || country;
+
   const handleHunt = async () => {
     if (!niche.trim()) return;
-    const location = city.trim() || stateRegion || country;
     setLoading(true);
     setError(null);
     setLeads([]);
     setBusinesses([]);
+    setIgFilter("all");
+    setBizFilter("all");
     setHasSearched(true);
     setSidebarOpen(false);
 
@@ -342,7 +64,12 @@ export default function Home() {
       const response = await fetch(`${API_URL}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ niche: niche.trim(), city: location, country, state: stateRegion || "" }),
+        body: JSON.stringify({
+          niche: niche.trim(),
+          city: activeLocation,
+          country,
+          state: stateRegion || "",
+        }),
       });
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ detail: "Unknown server error" }));
@@ -362,8 +89,108 @@ export default function Home() {
     }
   };
 
+  const generateLeadPitch = async (lead: Lead) => {
+    const key = `ig:${lead.username}`;
+    setPitchLoadingIds((prev) => ({ ...prev, [key]: true }));
+    try {
+      const res = await fetch(`${API_URL}/api/pitch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "instagram",
+          niche: niche.trim(),
+          location: activeLocation,
+          country,
+          username: lead.username,
+          business_name: lead.business_name,
+          sender_name: senderName.trim(),
+          portfolio_url: portfolioUrl.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error("Pitch generation failed");
+      const data = await res.json();
+      setLeads((prev) => prev.map((l) => (l.username === lead.username ? { ...l, pitch: data.pitch } : l)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not generate pitch.");
+    } finally {
+      setPitchLoadingIds((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  const generateBusinessPitch = async (biz: Business) => {
+    const key = `biz:${biz.name}`;
+    setPitchLoadingIds((prev) => ({ ...prev, [key]: true }));
+    try {
+      const res = await fetch(`${API_URL}/api/pitch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "business",
+          niche: niche.trim(),
+          location: activeLocation,
+          country,
+          name: biz.name,
+          category: biz.category,
+          address: biz.address,
+          website_status: biz.website_status,
+          sender_name: senderName.trim(),
+          portfolio_url: portfolioUrl.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error("Pitch generation failed");
+      const data = await res.json();
+      setBusinesses((prev) => prev.map((b) => (b.name === biz.name ? { ...b, pitch: data.pitch } : b)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not generate pitch.");
+    } finally {
+      setPitchLoadingIds((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  const filteredLeads = leads.filter((l) => {
+    if (igFilter === "whatsapp") return l.whatsapp_found || Boolean(l.whatsapp_number);
+    if (igFilter === "email") return Boolean(l.email);
+    if (igFilter === "high_score") return (l.score ?? 0) >= 70;
+    return true;
+  });
+
+  const filteredBusinesses = businesses.filter((b) => {
+    if (bizFilter === "NO_WEBSITE") return b.website_status === "NO_WEBSITE";
+    if (bizFilter === "BROKEN") return b.website_status === "BROKEN";
+    if (bizFilter === "OUTDATED") return b.website_status === "OUTDATED";
+    if (bizFilter === "phone") return Boolean(b.phone);
+    return true;
+  });
+
+  const handleBatchPitchVisible = async () => {
+    setBatchPitching(true);
+    try {
+      if (mode === "instagram") {
+        const missing = filteredLeads.filter((l) => !l.pitch);
+        for (let i = 0; i < missing.length; i += 4) {
+          await Promise.all(missing.slice(i, i + 4).map((l) => generateLeadPitch(l)));
+        }
+      } else {
+        const missing = filteredBusinesses.filter((b) => !b.pitch);
+        for (let i = 0; i < missing.length; i += 4) {
+          await Promise.all(missing.slice(i, i + 4).map((b) => generateBusinessPitch(b)));
+        }
+      }
+    } finally {
+      setBatchPitching(false);
+    }
+  };
+
   const resultCount = mode === "instagram" ? leads.length : businesses.length;
-  const hotLeadCount = mode === "business" ? businesses.filter((b) => b.website_status === "NO_WEBSITE" || b.website_status === "BROKEN").length : 0;
+  const visibleCount = mode === "instagram" ? filteredLeads.length : filteredBusinesses.length;
+  const unpitchedVisibleCount =
+    mode === "instagram"
+      ? filteredLeads.filter((l) => !l.pitch).length
+      : filteredBusinesses.filter((b) => !b.pitch).length;
+  const hotLeadCount =
+    mode === "business"
+      ? businesses.filter((b) => b.website_status === "NO_WEBSITE" || b.website_status === "BROKEN").length
+      : 0;
 
   return (
     <div className="min-h-screen bg-[#0B0B0C] flex flex-col">
@@ -401,7 +228,7 @@ export default function Home() {
               </div>
               <div>
                 <p className="text-white font-medium leading-none" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "18px" }}>InstaLead AI</p>
-                <p className="text-white/30 text-[10px] font-mono mt-0.5">LEAD HUNTER v8.0</p>
+                <p className="text-white/30 text-[10px] font-mono mt-0.5">LEAD HUNTER v9.0</p>
               </div>
             </div>
           </div>
@@ -410,17 +237,19 @@ export default function Home() {
           <div className="px-6 pt-5 pb-2">
             <div className="flex bg-[#0B0B0C] rounded-lg p-1 border border-white/[0.06]">
               <button
-                onClick={() => { setMode("instagram"); setHasSearched(false); setLeads([]); setBusinesses([]); setError(null); }}
+                onClick={() => { setMode("instagram"); setHasSearched(false); setLeads([]); setBusinesses([]); setError(null); setIgFilter("all"); }}
                 className={`flex-1 py-2 text-[11px] font-mono rounded-md transition-all duration-200 ${
                   mode === "instagram" ? "bg-[#D4AF37] text-[#0B0B0C] font-medium" : "text-white/40 hover:text-white/60"
-                }`}>
+                }`}
+              >
                 📸 Instagram
               </button>
               <button
-                onClick={() => { setMode("business"); setHasSearched(false); setLeads([]); setBusinesses([]); setError(null); }}
+                onClick={() => { setMode("business"); setHasSearched(false); setLeads([]); setBusinesses([]); setError(null); setBizFilter("all"); }}
                 className={`flex-1 py-2 text-[11px] font-mono rounded-md transition-all duration-200 ${
                   mode === "business" ? "bg-[#D4AF37] text-[#0B0B0C] font-medium" : "text-white/40 hover:text-white/60"
-                }`}>
+                }`}
+              >
                 🏢 Google Biz
               </button>
             </div>
@@ -434,13 +263,23 @@ export default function Home() {
           <div className="flex-1 px-6 py-4 space-y-5 overflow-y-auto">
             <div>
               <label className="block text-[10px] font-mono text-white/40 uppercase tracking-widest mb-2">Business Niche</label>
-              <input type="text" value={niche} onChange={(e) => setNiche(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleHunt()} placeholder="e.g. restaurant"
-                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200" />
+              <input
+                type="text"
+                value={niche}
+                onChange={(e) => setNiche(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleHunt()}
+                placeholder="e.g. restaurant"
+                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200"
+              />
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {NICHE_SUGGESTIONS.slice(0, 6).map((s) => (
-                  <button key={s} onClick={() => setNiche(s)}
-                    className={`px-2 py-0.5 text-[10px] font-mono rounded border transition-all duration-150 ${niche === s ? "border-[#D4AF37]/50 text-[#D4AF37]" : "border-white/10 text-white/35 hover:border-white/25"}`}>
+                  <button
+                    key={s}
+                    onClick={() => setNiche(s)}
+                    className={`px-2 py-0.5 text-[10px] font-mono rounded border transition-all duration-150 ${
+                      niche === s ? "border-[#D4AF37]/50 text-[#D4AF37]" : "border-white/10 text-white/35 hover:border-white/25"
+                    }`}
+                  >
                     {s}
                   </button>
                 ))}
@@ -449,16 +288,22 @@ export default function Home() {
 
             <div>
               <label className="block text-[10px] font-mono text-white/40 uppercase tracking-widest mb-2">Country</label>
-              <select value={country} onChange={(e) => { setCountry(e.target.value); setStateRegion(""); setCity(""); }}
-                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200 appearance-none">
+              <select
+                value={country}
+                onChange={(e) => { setCountry(e.target.value); setStateRegion(""); setCity(""); }}
+                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200 appearance-none"
+              >
                 {Object.keys(COUNTRIES).map((c) => <option key={c} value={c} className="bg-[#121214]">{c}</option>)}
               </select>
             </div>
 
             <div>
               <label className="block text-[10px] font-mono text-white/40 uppercase tracking-widest mb-2">State / Region</label>
-              <select value={stateRegion} onChange={(e) => { setStateRegion(e.target.value); setCity(""); }}
-                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200 appearance-none">
+              <select
+                value={stateRegion}
+                onChange={(e) => { setStateRegion(e.target.value); setCity(""); }}
+                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200 appearance-none"
+              >
                 <option value="">All states...</option>
                 {(COUNTRIES[country] || []).map((s) => <option key={s} value={s} className="bg-[#121214]">{s}</option>)}
               </select>
@@ -466,16 +311,45 @@ export default function Home() {
 
             <div>
               <label className="block text-[10px] font-mono text-white/40 uppercase tracking-widest mb-2">City (optional)</label>
-              <input type="text" value={city} onChange={(e) => setCity(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleHunt()} placeholder="e.g. Lekki, Ikeja..."
-                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200" />
+              <input
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleHunt()}
+                placeholder="e.g. Lekki, Ikeja..."
+                className="w-full bg-[#121214] border border-white/10 rounded px-3.5 py-2.5 text-sm text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200"
+              />
+            </div>
+
+            {/* Pitch Signature */}
+            <div className="pt-2 border-t border-white/[0.06] space-y-3">
+              <p className="text-[10px] font-mono text-white/30 uppercase tracking-widest">Pitch Signature (optional)</p>
+              <input
+                type="text"
+                value={senderName}
+                onChange={(e) => handleSenderNameChange(e.target.value)}
+                placeholder="Your name"
+                className="w-full bg-[#121214] border border-white/10 rounded px-3 py-2 text-xs text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200"
+              />
+              <input
+                type="text"
+                value={portfolioUrl}
+                onChange={(e) => handlePortfolioChange(e.target.value)}
+                placeholder="Portfolio URL (e.g. yoursite.com)"
+                className="w-full bg-[#121214] border border-white/10 rounded px-3 py-2 text-xs text-white/80 placeholder-white/20 font-mono focus:outline-none focus:border-[#D4AF37]/50 transition-all duration-200"
+              />
             </div>
 
             <div className="pt-1 space-y-2">
-              <button onClick={handleHunt} disabled={loading || !niche.trim()}
+              <button
+                onClick={handleHunt}
+                disabled={loading || !niche.trim()}
                 className={`w-full py-3 px-4 rounded text-sm font-mono font-medium tracking-wider uppercase transition-all duration-200 ${
-                  loading || !niche.trim() ? "bg-white/5 text-white/25 border border-white/10 cursor-not-allowed" : "bg-[#D4AF37] text-[#0B0B0C] hover:bg-[#e0bc3f] active:scale-[0.98] shadow-[0_0_30px_rgba(212,175,55,0.2)]"
-                }`}>
+                  loading || !niche.trim()
+                    ? "bg-white/5 text-white/25 border border-white/10 cursor-not-allowed"
+                    : "bg-[#D4AF37] text-[#0B0B0C] hover:bg-[#e0bc3f] active:scale-[0.98] shadow-[0_0_30px_rgba(212,175,55,0.2)]"
+                }`}
+              >
                 {loading ? (
                   <span className="flex items-center justify-center gap-2">
                     <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -486,24 +360,27 @@ export default function Home() {
                 ) : mode === "instagram" ? "⚡ Hunt Instagram" : "⚡ Hunt Businesses"}
               </button>
 
-              {resultCount > 0 && !loading && (
+              {visibleCount > 0 && !loading && (
                 <button
-                  onClick={() => mode === "instagram"
-                    ? exportLeadsCSV(leads, niche, city || stateRegion || country)
-                    : exportBusinessCSV(businesses, niche, city || stateRegion || country)}
-                  className="w-full py-2.5 px-4 rounded text-xs font-mono font-medium border border-[#D4AF37]/30 text-[#D4AF37]/70 hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-all duration-200 flex items-center justify-center gap-2">
+                  onClick={() =>
+                    mode === "instagram"
+                      ? exportLeadsCSV(filteredLeads, niche, activeLocation)
+                      : exportBusinessCSV(filteredBusinesses, niche, activeLocation)
+                  }
+                  className="w-full py-2.5 px-4 rounded text-xs font-mono font-medium border border-[#D4AF37]/30 text-[#D4AF37]/70 hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-all duration-200 flex items-center justify-center gap-2"
+                >
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                     <polyline points="7 10 12 15 17 10" />
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
-                  Export CSV ({resultCount})
+                  Export CSV ({visibleCount})
                 </button>
               )}
 
               {loading && (
                 <p className="text-center text-[10px] font-mono text-white/25 leading-relaxed">
-                  {mode === "instagram" ? "Searching + scraping profiles" : "Finding businesses + checking websites"}<br />15–25 seconds...
+                  {mode === "instagram" ? "Searching + scraping profiles" : "Finding businesses + checking websites"}<br />3–8 seconds...
                 </p>
               )}
             </div>
@@ -548,9 +425,7 @@ export default function Home() {
 
           <div className="px-6 pb-5">
             <p className="text-[10px] font-mono text-white/20 leading-relaxed">
-              {mode === "instagram"
-                ? "Searches public Instagram profiles indexed by Google."
-                : "Searches Google Business listings + checks website health."}
+              Pitches generate on-demand so results load fast and save API credits.
             </p>
           </div>
         </aside>
@@ -565,10 +440,14 @@ export default function Home() {
                 {mode === "instagram" ? "Instagram Leads" : "Business Leads"}
               </span>
               {hasSearched && !loading && (
-                <span className="text-[11px] font-mono text-white/20">— {niche} · {city || stateRegion || country}</span>
+                <span className="text-[11px] font-mono text-white/20">— {niche} · {activeLocation}</span>
               )}
             </div>
-            {resultCount > 0 && <span className="text-[10px] font-mono text-white/25">{resultCount} result{resultCount !== 1 ? "s" : ""}</span>}
+            {resultCount > 0 && (
+              <span className="text-[10px] font-mono text-white/25">
+                {visibleCount === resultCount ? `${resultCount} result${resultCount !== 1 ? "s" : ""}` : `${visibleCount} of ${resultCount} shown`}
+              </span>
+            )}
           </div>
 
           <div ref={resultsRef} className="flex-1 overflow-y-auto p-4 lg:p-6">
@@ -590,7 +469,7 @@ export default function Home() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-lg w-full">
                   {(mode === "instagram" ? [
                     { icon: "📸", label: "Instagram", desc: "DM-based businesses" },
-                    { icon: "🤖", label: "AI Pitches", desc: "Gemini + Groq" },
+                    { icon: "⚡", label: "Instant Load", desc: "On-demand AI pitches" },
                     { icon: "⭐", label: "Lead Scoring", desc: "Ranked by quality" },
                   ] : [
                     { icon: "🔥", label: "No Website", desc: "Hottest leads first" },
@@ -621,34 +500,109 @@ export default function Home() {
                   <div className="w-1 h-1 rounded-full bg-[#D4AF37]/50 animate-bounce" style={{ animationDelay: "150ms" }} />
                   <div className="w-1 h-1 rounded-full bg-[#D4AF37]/50 animate-bounce" style={{ animationDelay: "300ms" }} />
                   <span className="text-[10px] font-mono text-white/25 ml-1">
-                    {mode === "instagram" ? "Scraping profiles + generating pitches..." : "Checking websites + generating pitches..."}
+                    {mode === "instagram" ? "Searching + scraping profiles..." : "Finding businesses + checking websites..."}
                   </span>
                 </div>
               </div>
             )}
 
-            {!loading && mode === "instagram" && leads.length > 0 && (
-              <div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {leads.map((lead, i) => <LeadCard key={`${lead.username}-${i}`} lead={lead} />)}
+            {/* Quick Filter Pills + Batch Pitch Action */}
+            {!loading && resultCount > 0 && (
+              <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {mode === "instagram" ? (
+                    ([
+                      { id: "all", label: `All (${leads.length})` },
+                      { id: "whatsapp", label: `WhatsApp (${leads.filter((l) => l.whatsapp_found || l.whatsapp_number).length})` },
+                      { id: "email", label: `Has Email (${leads.filter((l) => l.email).length})` },
+                      { id: "high_score", label: `70+ Score (${leads.filter((l) => (l.score ?? 0) >= 70).length})` },
+                    ] as { id: IgFilter; label: string }[]).map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setIgFilter(f.id)}
+                        className={`px-3 py-1.5 text-[11px] font-mono rounded-full border transition-all duration-150 ${
+                          igFilter === f.id
+                            ? "bg-[#D4AF37]/15 border-[#D4AF37]/50 text-[#D4AF37]"
+                            : "border-white/10 text-white/40 hover:border-white/25 hover:text-white/60"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))
+                  ) : (
+                    ([
+                      { id: "all", label: `All (${businesses.length})` },
+                      { id: "NO_WEBSITE", label: `🔥 No Website (${businesses.filter((b) => b.website_status === "NO_WEBSITE").length})` },
+                      { id: "BROKEN", label: `⚠️ Broken (${businesses.filter((b) => b.website_status === "BROKEN").length})` },
+                      { id: "OUTDATED", label: `🕰️ Outdated (${businesses.filter((b) => b.website_status === "OUTDATED").length})` },
+                      { id: "phone", label: `📞 Has Phone (${businesses.filter((b) => b.phone).length})` },
+                    ] as { id: BizFilter; label: string }[]).map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setBizFilter(f.id)}
+                        className={`px-3 py-1.5 text-[11px] font-mono rounded-full border transition-all duration-150 ${
+                          bizFilter === f.id
+                            ? "bg-[#D4AF37]/15 border-[#D4AF37]/50 text-[#D4AF37]"
+                            : "border-white/10 text-white/40 hover:border-white/25 hover:text-white/60"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))
+                  )}
                 </div>
-                <p className="text-[10px] font-mono text-white/20 text-center mt-6">{leads.length} leads — {niche}</p>
+
+                {unpitchedVisibleCount > 0 && (
+                  <button
+                    onClick={handleBatchPitchVisible}
+                    disabled={batchPitching}
+                    className="px-3 py-1.5 text-[11px] font-mono rounded-full border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-50 transition-all duration-150"
+                  >
+                    {batchPitching ? "Writing pitches..." : `✨ Write All Pitches (${unpitchedVisibleCount})`}
+                  </button>
+                )}
               </div>
             )}
 
-            {!loading && mode === "business" && businesses.length > 0 && (
+            {!loading && mode === "instagram" && filteredLeads.length > 0 && (
               <div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {businesses.map((biz, i) => <BusinessCard key={`${biz.name}-${i}`} biz={biz} />)}
+                  {filteredLeads.map((lead, i) => (
+                    <LeadCard
+                      key={`${lead.username}-${i}`}
+                      lead={lead}
+                      country={country}
+                      pitchLoading={Boolean(pitchLoadingIds[`ig:${lead.username}`])}
+                      onGeneratePitch={() => generateLeadPitch(lead)}
+                    />
+                  ))}
                 </div>
-                <p className="text-[10px] font-mono text-white/20 text-center mt-6">{businesses.length} businesses — {niche}</p>
+                <p className="text-[10px] font-mono text-white/20 text-center mt-6">{filteredLeads.length} leads — {niche}</p>
               </div>
             )}
 
-            {!loading && hasSearched && resultCount === 0 && !error && (
+            {!loading && mode === "business" && filteredBusinesses.length > 0 && (
+              <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {filteredBusinesses.map((biz, i) => (
+                    <BusinessCard
+                      key={`${biz.name}-${i}`}
+                      biz={biz}
+                      pitchLoading={Boolean(pitchLoadingIds[`biz:${biz.name}`])}
+                      onGeneratePitch={() => generateBusinessPitch(biz)}
+                    />
+                  ))}
+                </div>
+                <p className="text-[10px] font-mono text-white/20 text-center mt-6">{filteredBusinesses.length} businesses — {niche}</p>
+              </div>
+            )}
+
+            {!loading && hasSearched && visibleCount === 0 && !error && (
               <div className="flex flex-col items-center justify-center min-h-[300px] text-center px-4">
-                <p className="text-white/50 mb-2" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "20px" }}>No results found</p>
-                <p className="text-white/25 text-xs font-mono max-w-xs leading-relaxed">Try a broader niche or different location.</p>
+                <p className="text-white/50 mb-2" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "20px" }}>No results match</p>
+                <p className="text-white/25 text-xs font-mono max-w-xs leading-relaxed">
+                  {resultCount > 0 ? "Try switching the filter above." : "Try a broader niche or different location."}
+                </p>
               </div>
             )}
           </div>

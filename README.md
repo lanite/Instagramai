@@ -1,4 +1,47 @@
-# InstaLead AI — Deployment Guide
+# InstaLead AI (v9.0)
+
+Lead generation tool for web designers with two hunters in one app:
+
+1. **Instagram Hunter**: finds Instagram businesses taking orders via DM or WhatsApp, scrapes profile details, normalizes international WhatsApp numbers, and scores leads.
+2. **Google Business Hunter**: finds local businesses via Serper Places, audits their website health (`NO_WEBSITE`, `BROKEN`, `OUTDATED`, `HEALTHY`), and scores outreach priority.
+
+## What's New in v9.0
+
+- **On-Demand AI Pitches (`POST /api/pitch`)**: Leads return in seconds without waiting for 20 LLM calls. Generate pitches per card (or in batch with **Write All Pitches**), with WhatsApp links pre-filled with the pitch text.
+- **Modern Gemini SDK**: Migrated from deprecated `google-generativeai` to `google-genai` (with Groq and static template fallbacks).
+- **Multi-Country Phone Normalization**: Valid `wa.me/` links across all 10 supported countries.
+- **Memory-Safe Rate Limiting**: Separate sliding-window buckets for `/api/hunt` and `/api/pitch` with automatic stale-IP pruning.
+- **Modular Codebase**: Split into `backend/{main,models,services}.py` and `frontend/{app,components,lib}/`.
+
+## Structure
+
+```text
+backend/
+  main.py            FastAPI routes, CORS regex, memory-safe rate limiter
+  models.py          Pydantic schemas
+  services.py        Serper, ScraperAPI, website health, scoring, Gemini/Groq pitches
+  requirements.txt   Updated with google-genai
+frontend/
+  app/page.tsx       Main UI orchestrator
+  components/
+    LeadCard.tsx     Instagram card with on-demand pitch + pre-filled WhatsApp link
+    BusinessCard.tsx Google Business card with on-demand pitch + call link
+    SharedUI.tsx     ScoreBadge, CopyButton, SkeletonCard
+  lib/
+    constants.ts     Countries, dial codes, niches, status configs
+    types.ts         Shared TypeScript interfaces
+    utils.ts         RFC-4180 CSV export + multi-country WhatsApp formatter
+```
+
+## Deploy
+
+1. Copy the files from this upgrade package into your existing `instalead-ai` repo (preserving your existing `package.json`, `tsconfig.json`, `tailwind.config.ts`, `layout.tsx`, and `.env` files).
+2. Push to GitHub — Render will install `google-genai` from `backend/requirements.txt` and Vercel will rebuild the Next.js frontend.
+3. Verify `GET /` on Render returns `{"status": "InstaLead AI is running", "version": "9.0.0", ...}`.
+
+---
+
+# Deployment Guide
 
 ## Prerequisites
 - A GitHub account
